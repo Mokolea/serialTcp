@@ -7,7 +7,7 @@ Unit tests using [Qt Test](https://doc.qt.io/qt-6/qtest-overview.html), in [Test
 cd tests/TestSerialTcpUnit
 qmake && make && ./TestSerialTcpUnit
 ```
-Use `qmake6` for Qt 6. Run a single test by naming it, e.g. `./TestSerialTcpUnit textCrlf`, or a single data row with `"tcpPortInvalid:text"`. `-functions` lists all tests, `-datatags` also lists the data rows. Debug builds (`qmake CONFIG+=debug`) add `-Wextra`. The CI ([.github/workflows/ci.yml](../.github/workflows/ci.yml)) runs the unit tests on Linux (Qt 5 and Qt 6) and macOS (Qt 6), as debug builds with `-Werror`.
+Or use `.claude/skills/verify/run-unit-tests.sh [--qt5] [testFunction ...]`: it finds qmake and builds like the CI (debug, `-Werror`) in `tests/build-verify` (`-qt5`). Use `qmake6` for Qt 6. Run a single test by naming it, e.g. `./TestSerialTcpUnit textCrlf`, or a single data row with `"tcpPortInvalid:text"`. `-functions` lists all tests, `-datatags` also lists the data rows. Debug builds (`qmake CONFIG+=debug`) add `-Wextra`. The CI ([.github/workflows/ci.yml](../.github/workflows/ci.yml)) runs the unit tests on Linux (Qt 5 and Qt 6) and macOS (Qt 6), as debug builds with `-Werror`.
 
 ## How the tests work
 The test project compiles `src/comdevice.cpp`, `src/task.cpp` and SimpleQtLogger directly. No logger instance is created, so the tests write no log output.
