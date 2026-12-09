@@ -39,6 +39,7 @@ SOFTWARE.
 #include <QTcpSocket>
 #include <QTemporaryFile>
 #include <cstdio>
+#include <functional>
 #ifdef Q_OS_UNIX
 #include <unistd.h>
 #endif
@@ -69,6 +70,7 @@ private slots:
   void serialSendBeforeInit();
 
   // ComDeviceTcp init
+  void tcpAddressInvalid_data();
   void tcpAddressInvalid();
   void tcpPortInvalid_data();
   void tcpPortInvalid();
@@ -76,6 +78,8 @@ private slots:
   void tcpAnyAddress_data();
   void tcpAnyAddress();
   void tcpSendBeforeInit();
+  void tcpIpv6Loopback();
+  void tcpDestroyClosesClients();
 
   // ComDeviceTcp Mode::TEXT, client -> device
   void textCompleteLine();
@@ -86,11 +90,16 @@ private slots:
   void textClientsDoNotInterleave();
   void textLineTooLong();
   void textLineAtLimitKept();
+  void textEmptyLines();
+  void textLineTooLongAcrossWrites();
+  void textLinesBeforeTooLongForwarded();
+  void textPartialLineDiscardedOnDisconnect();
 
   // ComDeviceTcp device -> clients
   void sendBroadcast();
   void sendAfterClientDisconnect();
   void sendSlowClientDropped();
+  void sendNoClients();
 
   // ComDeviceTcp Mode::BINARY
   void binaryPassThrough();
@@ -99,10 +108,15 @@ private slots:
   // ComDeviceScreen
   void screenWritesRawBytes();
   void screenSendBeforeInit();
+  void screenMultipleWrites();
 
   // Task
   void taskSerialBaudRateInvalidExits();
   void taskSerialOpenFailsExits();
+  void taskSerialToTcp();
+  void taskTcpToSerial();
+  void taskLocalOutput_data();
+  void taskLocalOutput();
 
 private:
   ComDeviceTcp* startTcp(ComDeviceTcp::Mode mode);
@@ -110,6 +124,8 @@ private:
   QTcpSocket* connectClient(ComDeviceTcp* dev, int acceptedExpected);
   static QByteArray joined(const QSignalSpy& spy);
   static bool waitBytes(QTcpSocket* client, qint64 size);
+  static bool captureStdout(const std::function<void()>& fn, QByteArray* out);
+  Task* startTask(bool localOutput);
 
   QObject* _scope; // parent of all devices and clients of one test, deleted in cleanup()
 };
@@ -172,6 +188,52 @@ bool TestSerialTcp::waitBytes(QTcpSocket* client, qint64 size)
   return QTest::qWaitFor([&]() { return client->bytesAvailable() >= size; }, 5000);
 }
 
+bool TestSerialTcp::captureStdout(const std::function<void()>& fn, QByteArray* out)
+{
+  // redirect stdout to a temporary file while fn runs; fn must not use QTest macros (their output would be captured)
+#ifdef Q_OS_UNIX
+  QTemporaryFile file;
+  if (!file.open()) {
+    return false;
+  }
+  std::fflush(stdout);
+  const int stdoutSaved = ::dup(STDOUT_FILENO);
+  if (stdoutSaved < 0) {
+    return false;
+  }
+  const bool redirected = ::dup2(file.handle(), STDOUT_FILENO) >= 0;
+  if (redirected) {
+    fn();
+    std::fflush(stdout);
+  }
+  ::dup2(stdoutSaved, STDOUT_FILENO);
+  ::close(stdoutSaved);
+  if (!redirected) {
+    return false;
+  }
+  file.seek(0);
+  *out = file.readAll();
+  return true;
+#else
+  Q_UNUSED(fn);
+  Q_UNUSED(out);
+  return false;
+#endif
+}
+
+Task* TestSerialTcp::startTask(bool localOutput)
+{
+  // the serial port does not exist, so the serial device fails init(); the TCP and screen devices still run
+  Task* task = new Task(SERIAL_PORT_NONEXISTENT, "115200", "127.0.0.1", "0", ComDeviceTcp::Mode::TEXT, false, localOutput, _scope);
+  task->init(); // devices are initialized from the event loop
+  const bool ok = QTest::qWaitFor([&]() {
+    QTcpServer* tcpServer = task->findChild<QTcpServer*>();
+    ComDeviceScreen* screen = task->findChild<ComDeviceScreen*>();
+    return tcpServer && tcpServer->isListening() && screen && screen->findChild<QFile*>();
+  }, 5000);
+  return ok ? task : 0;
+}
+
 // -------------------------------------------------------------------------------------------------
 
 void TestSerialTcp::serialBaudRateInvalid_data()
@@ -213,9 +275,19 @@ void TestSerialTcp::serialSendBeforeInit()
 
 // -------------------------------------------------------------------------------------------------
 
+void TestSerialTcp::tcpAddressInvalid_data()
+{
+  QTest::addColumn<QString>("address");
+  QTest::newRow("text") << "not-an-ip";
+  QTest::newRow("empty") << "";
+  QTest::newRow("octet-too-large") << "256.0.0.1";
+  QTest::newRow("any-trailing-space") << "any ";
+}
+
 void TestSerialTcp::tcpAddressInvalid()
 {
-  ComDeviceTcp* dev = new ComDeviceTcp("not-an-ip", "0", ComDeviceTcp::Mode::TEXT, _scope);
+  QFETCH(QString, address);
+  ComDeviceTcp* dev = new ComDeviceTcp(address, "0", ComDeviceTcp::Mode::TEXT, _scope);
   QSignalSpy spyFinished(dev, &ComDevice::finished);
   dev->init();
   QCOMPARE(spyFinished.count(), 1);
@@ -273,6 +345,49 @@ void TestSerialTcp::tcpSendBeforeInit()
   QSignalSpy spyFinished(dev, &ComDevice::finished);
   dev->slotDataSend("data");
   QCOMPARE(spyFinished.count(), 0);
+}
+
+void TestSerialTcp::tcpIpv6Loopback()
+{
+  {
+    QTcpServer probe;
+    if (!probe.listen(QHostAddress::LocalHostIPv6, 0)) {
+      QSKIP("IPv6 loopback not available");
+    }
+  }
+  ComDeviceTcp* dev = new ComDeviceTcp("::1", "0", ComDeviceTcp::Mode::TEXT, _scope);
+  QSignalSpy spyFinished(dev, &ComDevice::finished);
+  QSignalSpy spyRecv(dev, &ComDevice::signalDataRecv);
+  dev->init();
+  QCOMPARE(spyFinished.count(), 0);
+  QVERIFY(server(dev));
+  QCOMPARE(server(dev)->serverAddress(), QHostAddress(QHostAddress::LocalHostIPv6));
+
+  QTcpSocket* client = new QTcpSocket(_scope);
+  client->connectToHost(QHostAddress::LocalHostIPv6, server(dev)->serverPort());
+  QVERIFY(client->waitForConnected(5000));
+  client->write("v6\n");
+  QTRY_COMPARE(spyRecv.count(), 1);
+  QCOMPARE(spyRecv.at(0).at(0).toByteArray(), QByteArray("v6\n"));
+}
+
+void TestSerialTcp::tcpDestroyClosesClients()
+{
+  ComDeviceTcp* dev = startTcp(ComDeviceTcp::Mode::TEXT);
+  QVERIFY(dev);
+  const quint16 port = server(dev)->serverPort();
+  QTcpSocket* clientA = connectClient(dev, 1);
+  QVERIFY(clientA);
+  QTcpSocket* clientB = connectClient(dev, 2);
+  QVERIFY(clientB);
+
+  delete dev;
+  QTRY_COMPARE(clientA->state(), QAbstractSocket::UnconnectedState);
+  QTRY_COMPARE(clientB->state(), QAbstractSocket::UnconnectedState);
+
+  // the listening port is released
+  QTcpServer again;
+  QVERIFY(again.listen(QHostAddress::LocalHost, port));
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -422,6 +537,78 @@ void TestSerialTcp::textLineAtLimitKept()
   QCOMPARE(client->state(), QAbstractSocket::ConnectedState);
 }
 
+void TestSerialTcp::textEmptyLines()
+{
+  ComDeviceTcp* dev = startTcp(ComDeviceTcp::Mode::TEXT);
+  QVERIFY(dev);
+  QSignalSpy spyRecv(dev, &ComDevice::signalDataRecv);
+  QTcpSocket* client = connectClient(dev, 1);
+  QVERIFY(client);
+
+  client->write("\n\r\n");
+  QTRY_COMPARE(spyRecv.count(), 2);
+  QCOMPARE(spyRecv.at(0).at(0).toByteArray(), QByteArray("\n"));
+  QCOMPARE(spyRecv.at(1).at(0).toByteArray(), QByteArray("\n"));
+}
+
+void TestSerialTcp::textLineTooLongAcrossWrites()
+{
+  ComDeviceTcp* dev = startTcp(ComDeviceTcp::Mode::TEXT);
+  QVERIFY(dev);
+  QSignalSpy spyFinished(dev, &ComDevice::finished);
+  QSignalSpy spyRecv(dev, &ComDevice::signalDataRecv);
+  QTcpSocket* client = connectClient(dev, 1);
+  QVERIFY(client);
+
+  client->write(QByteArray(TCP_LINE_SIZE_MAX, 'x'));
+  QVERIFY(client->waitForBytesWritten(5000));
+  QTest::qWait(200);
+  QCOMPARE(client->state(), QAbstractSocket::ConnectedState);
+
+  client->write("x"); // the limit counts the whole incomplete line, not one read
+  QTRY_COMPARE(client->state(), QAbstractSocket::UnconnectedState);
+  QTRY_COMPARE(server(dev)->findChildren<QTcpSocket*>().size(), 0);
+  QCOMPARE(spyRecv.count(), 0);
+  QCOMPARE(spyFinished.count(), 0);
+}
+
+void TestSerialTcp::textLinesBeforeTooLongForwarded()
+{
+  ComDeviceTcp* dev = startTcp(ComDeviceTcp::Mode::TEXT);
+  QVERIFY(dev);
+  QSignalSpy spyRecv(dev, &ComDevice::signalDataRecv);
+  QTcpSocket* client = connectClient(dev, 1);
+  QVERIFY(client);
+
+  client->write("ok\n" + QByteArray(TCP_LINE_SIZE_MAX + 1, 'x'));
+  QTRY_COMPARE(client->state(), QAbstractSocket::UnconnectedState);
+  QCOMPARE(spyRecv.count(), 1);
+  QCOMPARE(spyRecv.at(0).at(0).toByteArray(), QByteArray("ok\n"));
+}
+
+void TestSerialTcp::textPartialLineDiscardedOnDisconnect()
+{
+  ComDeviceTcp* dev = startTcp(ComDeviceTcp::Mode::TEXT);
+  QVERIFY(dev);
+  QSignalSpy spyRecv(dev, &ComDevice::signalDataRecv);
+  QTcpSocket* clientA = connectClient(dev, 1);
+  QVERIFY(clientA);
+
+  clientA->write("abc");
+  QVERIFY(clientA->waitForBytesWritten(5000));
+  QTest::qWait(50);
+  clientA->disconnectFromHost();
+  QTRY_COMPARE(server(dev)->findChildren<QTcpSocket*>().size(), 0);
+  QCOMPARE(spyRecv.count(), 0); // incomplete line is not forwarded
+
+  // a new client (its socket may reuse the old address) starts with an empty line buffer
+  QTcpSocket* clientB = connectClient(dev, 1);
+  QVERIFY(clientB);
+  clientB->write("d\n");
+  QTRY_COMPARE(spyRecv.count(), 1);
+  QCOMPARE(spyRecv.at(0).at(0).toByteArray(), QByteArray("d\n"));
+}
+
 // -------------------------------------------------------------------------------------------------
 
 void TestSerialTcp::sendBroadcast()
@@ -481,6 +668,17 @@ void TestSerialTcp::sendSlowClientDropped()
   QCOMPARE(clientNew->readAll(), QByteArray("ok"));
 }
 
+void TestSerialTcp::sendNoClients()
+{
+  ComDeviceTcp* dev = startTcp(ComDeviceTcp::Mode::TEXT);
+  QVERIFY(dev);
+  QSignalSpy spyFinished(dev, &ComDevice::finished);
+  dev->slotDataSend("nobody\n");
+  QTest::qWait(50);
+  QCOMPARE(spyFinished.count(), 0);
+  QVERIFY(server(dev)->isListening());
+}
+
 // -------------------------------------------------------------------------------------------------
 
 void TestSerialTcp::binaryPassThrough()
@@ -529,33 +727,18 @@ void TestSerialTcp::binarySecondClientRejected()
 void TestSerialTcp::screenWritesRawBytes()
 {
 #ifdef Q_OS_UNIX
-  QTemporaryFile file;
-  QVERIFY(file.open());
-
-  // redirect stdout to the file while the device writes; no QTest output in between
-  std::fflush(stdout);
-  const int stdoutSaved = ::dup(STDOUT_FILENO);
-  QVERIFY(stdoutSaved >= 0);
-  const bool redirected = ::dup2(file.handle(), STDOUT_FILENO) >= 0;
-
   int finishedCount = -1;
   const QByteArray data("raw\0\xff\n", 6);
-  if (redirected) {
+  QByteArray output;
+  QVERIFY(captureStdout([&]() {
     ComDeviceScreen* dev = new ComDeviceScreen(_scope);
     QSignalSpy spyFinished(dev, &ComDevice::finished);
     dev->init();
     dev->slotDataSend(data);
     finishedCount = spyFinished.count();
-    std::fflush(stdout);
-  }
-
-  ::dup2(stdoutSaved, STDOUT_FILENO);
-  ::close(stdoutSaved);
-
-  QVERIFY(redirected);
+  }, &output));
   QCOMPARE(finishedCount, 0);
-  file.seek(0);
-  QCOMPARE(file.readAll(), data);
+  QCOMPARE(output, data);
 #else
   QSKIP("stdout redirection needs POSIX dup2()");
 #endif
@@ -567,6 +750,28 @@ void TestSerialTcp::screenSendBeforeInit()
   QSignalSpy spyFinished(dev, &ComDevice::finished);
   dev->slotDataSend("data");
   QCOMPARE(spyFinished.count(), 0);
+}
+
+void TestSerialTcp::screenMultipleWrites()
+{
+#ifdef Q_OS_UNIX
+  int finishedCount = -1;
+  QByteArray output;
+  QVERIFY(captureStdout([&]() {
+    ComDeviceScreen* dev = new ComDeviceScreen(_scope);
+    QSignalSpy spyFinished(dev, &ComDevice::finished);
+    dev->init();
+    dev->slotDataSend("one ");
+    dev->slotDataSend(QByteArray()); // empty write is fine
+    dev->slotDataSend("two\xc3");    // UTF-8 character split across writes
+    dev->slotDataSend("\xa4\n");
+    finishedCount = spyFinished.count();
+  }, &output));
+  QCOMPARE(finishedCount, 0);
+  QCOMPARE(output, QByteArray("one two\xc3\xa4\n"));
+#else
+  QSKIP("stdout redirection needs POSIX dup2()");
+#endif
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -587,6 +792,66 @@ void TestSerialTcp::taskSerialOpenFailsExits()
   task->init();
   QTRY_COMPARE(spyFinished.count(), 1);
   QCOMPARE(spyFinished.at(0).at(0).toInt(), 1);
+}
+
+void TestSerialTcp::taskSerialToTcp()
+{
+  Task* task = startTask(false);
+  QVERIFY(task);
+  ComDeviceSerial* serial = task->findChild<ComDeviceSerial*>();
+  QVERIFY(serial);
+  QTcpSocket* client = new QTcpSocket(_scope);
+  client->connectToHost(QHostAddress::LocalHost, task->findChild<QTcpServer*>()->serverPort());
+  QVERIFY(client->waitForConnected(5000));
+  QTRY_COMPARE(task->findChild<QTcpServer*>()->findChildren<QTcpSocket*>().size(), 1);
+
+  const QByteArray data("x\0y", 3);
+  emit serial->signalDataRecv(data); // as if received from the serial port
+  QVERIFY(waitBytes(client, data.size()));
+  QCOMPARE(client->readAll(), data);
+}
+
+void TestSerialTcp::taskTcpToSerial()
+{
+  Task* task = startTask(false);
+  QVERIFY(task);
+  QSignalSpy spyFinished(task, &Task::finished); // after the serial init failure
+  QTcpSocket* client = new QTcpSocket(_scope);
+  client->connectToHost(QHostAddress::LocalHost, task->findChild<QTcpServer*>()->serverPort());
+  QVERIFY(client->waitForConnected(5000));
+  QTRY_COMPARE(task->findChild<QTcpServer*>()->findChildren<QTcpSocket*>().size(), 1);
+  QCOMPARE(spyFinished.count(), 0);
+
+  // the line reaches ComDeviceSerial::slotDataSend(); the port is not open, so the write fails and the task exits
+  QTest::ignoreMessage(QtWarningMsg, QRegularExpression("not open"));
+  client->write("cmd\n");
+  QTRY_COMPARE(spyFinished.count(), 1);
+  QCOMPARE(spyFinished.at(0).at(0).toInt(), 1);
+}
+
+void TestSerialTcp::taskLocalOutput_data()
+{
+  QTest::addColumn<bool>("localOutput");
+  QTest::newRow("on") << true;
+  QTest::newRow("off") << false;
+}
+
+void TestSerialTcp::taskLocalOutput()
+{
+#ifdef Q_OS_UNIX
+  QFETCH(bool, localOutput);
+  Task* task = startTask(localOutput);
+  QVERIFY(task);
+  ComDeviceSerial* serial = task->findChild<ComDeviceSerial*>();
+  QVERIFY(serial);
+
+  const QByteArray data("serial\n");
+  QByteArray output;
+  QVERIFY(captureStdout([&]() { emit serial->signalDataRecv(data); }, &output));
+  QCOMPARE(output, localOutput ? data : QByteArray());
+#else
+  QSKIP("stdout redirection needs POSIX dup2()");
+#endif
 }
 
 QTEST_GUILESS_MAIN(TestSerialTcp)
