@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 serialTcp is a small Qt console app (builds with Qt 5 and Qt 6; keep both working) that opens a serial port and bridges it bidirectionally to every connected TCP client of a listening TCP server. No auth or access restrictions on incoming connections, by design.
 
-`SimpleQtLogger/` is a git submodule (`../SimpleQtLogger.git`, relative URL) compiled directly into the app. It has its own `CLAUDE.md`; treat it as a separate repo and commit changes there, not here. `main.cpp` requires a minimum `SQTL_VERSION` (1.4.0) with a `static_assert`, so an older submodule fails the build.
+`SimpleQtLogger/` is a git submodule (`../SimpleQtLogger.git`, relative URL) compiled directly into the app. It has its own `CLAUDE.md`; treat it as a separate repo and commit changes there, not here. `main.cpp` requires a minimum `SQTL_VERSION` (1.5.0) with a `static_assert`, so an older submodule fails the build.
 
 ## Build and run
 

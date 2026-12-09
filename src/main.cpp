@@ -47,7 +47,7 @@ int main(int argc, char *argv[])
   QCoreApplication::setApplicationVersion(TOOL_VERSION);
 
   // checked at compile time, Q_ASSERT would be compiled out in release builds
-  static_assert(SQTL_VERSION >= SQTL_VERSION_CHECK(1, 4, 0), "SimpleQtLogger version 1.4.0 or newer required");
+  static_assert(SQTL_VERSION >= SQTL_VERSION_CHECK(1, 5, 0), "SimpleQtLogger version 1.5.0 or newer required");
 
   // enable sinks
   simpleqtlogger::ENABLE_LOG_SINK_FILE = true;
