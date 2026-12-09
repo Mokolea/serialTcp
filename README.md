@@ -1,4 +1,4 @@
-# Serial - TCP [![Build Status](https://travis-ci.org/Mokolea/serialTcp.svg)](https://travis-ci.org/Mokolea/serialTcp)
+# Serial - TCP [![CI](https://github.com/Mokolea/serialTcp/actions/workflows/ci.yml/badge.svg)](https://github.com/Mokolea/serialTcp/actions/workflows/ci.yml)
 
 Provide remote (network) access to a serial port. Built using the [Qt Framework](https://doc.qt.io).
 

@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-qt6
+            os: ubuntu-24.04
+            packages: qt6-base-dev qt6-serialport-dev qmake6
+            qmake: qmake6
+          - name: linux-qt5
+            os: ubuntu-22.04
+            packages: qtbase5-dev qt5-qmake libqt5serialport5-dev
+            qmake: /usr/lib/qt5/bin/qmake
+          - name: macos-qt6
+            os: macos-latest
+            qmake: qmake
+
+    env:
+      QMAKE: ${{ matrix.qmake }}
+      # debug builds, make warnings fail the build (the unit tests add -Wextra)
+      QMAKE_ARGS: CONFIG+=debug QMAKE_CXXFLAGS_DEBUG+=-Werror
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+
+      - name: Install Qt (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential ${{ matrix.packages }}
+
+      - name: Install Qt (macOS)
+        if: runner.os == 'macOS'
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.12.*'
+          modules: qtserialport
+          cache: true
+
+      - name: Qt version
+        run: $QMAKE -v
+
+      - name: Build app
+        run: |
+          $QMAKE $QMAKE_ARGS
+          make -j4
+
+      - name: Smoke test app (exit codes as in README.md)
+        run: |
+          # run with a time limit (macOS has no timeout command), return the exit code
+          run() { perl -e 'alarm 10; exec @ARGV' "$@"; }
+          expect() { want=$1; shift; echo "--- $* (expect exit $want)"; set +e; run "$@"; got=$?; set -e; test "$got" -eq "$want" || { echo "exit code $got, expected $want"; exit 1; }; }
+          expect 0 ./serialTcp -h
+          expect 0 ./serialTcp -v
+          expect 0 ./serialTcp -l
+          expect 1 ./serialTcp
+          expect 1 ./serialTcp serialTcp-nonexistent 115200 127.0.0.1 0
+
+      - name: Unit tests
+        run: |
+          cd tests/TestSerialTcpUnit
+          $QMAKE $QMAKE_ARGS
+          make -j4
+          ./TestSerialTcpUnit

@@ -32,7 +32,9 @@ cd tests/TestSerialTcpUnit && qmake && make && ./TestSerialTcpUnit
 
 The test project adds `-Wextra` to debug builds (the app does not), so check its build for new warnings. They compile `src/comdevice.cpp`, `src/task.cpp` and SimpleQtLogger directly, create no logger instance (so no log output), and cover `ComDeviceSerial`/`Task` failure paths (baud rate, open), `ComDeviceTcp` over loopback on a free port (text-mode line handling, line and send-buffer limits, broadcast, binary single client, client cleanup on drop, disconnect and destruction), `ComDeviceScreen` (stdout captured via `dup2` in `captureStdout()`) and the `Task` wiring (serial↔TCP, serial→stdout only with `-o`; the serial side is simulated by emitting `signalDataRecv`). The TCP limits are duplicated at the top of `tst_serialTcp.cpp` and in `README.md`; keep them in sync with `comdevice.cpp`. Successful serial I/O is not tested. `tests/README.md` documents the coverage (table per area, and what is not covered); keep it in sync when adding or changing tests.
 
-Also smoke-test the app as the old Travis CI (`.travis.yml`, Qt 5) did: build and run `-h`, `-v`, `-l`. The app writes `serialTcp.log` (rolling via SimpleQtLogger: 10 MiB per file, 10 files, set in `main.cpp`) in the working directory.
+Also smoke-test the app: build and run `-h`, `-v`, `-l`. The app writes `serialTcp.log` (rolling via SimpleQtLogger: 10 MiB per file, 10 files, set in `main.cpp`) in the working directory.
+
+CI is GitHub Actions (`.github/workflows/ci.yml`), on every push and pull request, with the submodule checked out. It runs Linux Qt 6 (Ubuntu 24.04, distro Qt 6.4), Linux Qt 5 (Ubuntu 22.04, Qt 5.15, qmake is `/usr/lib/qt5/bin/qmake`) and macOS Qt 6.12 (`jurplel/install-qt-action`, module `qtserialport`). Each job builds the app and the unit tests with `CONFIG+=debug QMAKE_CXXFLAGS_DEBUG+=-Werror`, so a compiler warning fails the build, then checks the exit codes of `-h`, `-v`, `-l` (0), no arguments and a nonexistent serial port (1), and runs the unit tests. The old Travis CI (`.travis.yml`) has been removed.
 
 ## Architecture
 
