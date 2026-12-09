@@ -64,9 +64,9 @@ void Task::init()
   _comDeviceTcp = new ComDeviceTcp(_localIp, _localPort, _mode, this);
   _comDeviceScreen = new ComDeviceScreen(this);
 
-  connect(_comDeviceSerial, &ComDevice::finished, this, &Task::slotFinished);
-  connect(_comDeviceTcp, &ComDevice::finished, this, &Task::slotFinished);
-  connect(_comDeviceScreen, &ComDevice::finished, this, &Task::slotFinished);
+  connect(_comDeviceSerial, &ComDevice::finished, this, &Task::slotFailed);
+  connect(_comDeviceTcp, &ComDevice::finished, this, &Task::slotFailed);
+  connect(_comDeviceScreen, &ComDevice::finished, this, &Task::slotFailed);
 
   connect(_comDeviceSerial, &ComDevice::signalDataRecv, _comDeviceTcp, &ComDevice::slotDataSend);
   connect(_comDeviceTcp, &ComDevice::signalDataRecv, _comDeviceSerial, &ComDevice::slotDataSend);
@@ -82,8 +82,10 @@ void Task::init()
   QTimer::singleShot(0, _comDeviceScreen, SLOT(init()));
 }
 
-void Task::slotFinished()
+void Task::slotFailed()
 {
   L_FUNC("");
-  emit finished();
+  // devices only finish on failure (serial: baud rate, open, write, port error; TCP: address, port, listen, accept error;
+  // screen: stdout open or write error), otherwise the program runs until stopped (Ctrl+C)
+  emit finished(1);
 }

@@ -49,13 +49,13 @@ public slots:
   void init();
 
 signals:
-  void finished();
+  void finished(int exitCode);
 
 private:
   Q_DISABLE_COPY(Task)
 
 private slots:
-  void slotFinished();
+  void slotFailed();
 
 private:
   const QString _serialPortName;

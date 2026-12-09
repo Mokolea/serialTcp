@@ -1,4 +1,4 @@
-# Serial - TCP [![Build Status](https://travis-ci.org/Mokolea/serialTcp.svg)](https://travis-ci.org/Mokolea/serialTcp)
+# Serial - TCP [![CI](https://github.com/Mokolea/serialTcp/actions/workflows/ci.yml/badge.svg)](https://github.com/Mokolea/serialTcp/actions/workflows/ci.yml)
 
 Provide remote (network) access to a serial port. Built using the [Qt Framework](https://doc.qt.io).
 
@@ -9,15 +9,16 @@ Provide remote (network) access to a serial port. Built using the [Qt Framework]
  - Opens a serial port and connects bidirectional all active TCP streams (text mode)
  - Accepts (no restrictions, no security considerations/precautions neither) incoming TCP connections
 
-## TODO
+## TODO list
  - Support local input
  - Current limitations:
-    - Supported baud rates: 4800, 9600, 19200, 38400, 57600, 115200
     - Immutable serial port parameters: 8N1 (8 data bits, no parity, one stop bit), no flow control
 
 ## Info
 Tested on platforms:
+ - macOS Sequoia (15.8.3), using Qt 6.12.0
  - Debian 12 rc3 using Qt 6.4.2
+ - Ubuntu 22.04.5 LTS using Qt 5.15.3
  - Ubuntu 20.04.1 LTS using Qt 5.12.8
  - Ubuntu 16.04, 18.04 using Qt 5.5.1 / 5.7
  - Raspberry Pi Model 3, Raspbian 9 (stretch) using Qt 5.7
@@ -32,7 +33,8 @@ Open serial port and connect to all active TCP streams.
 (https://github.com/Mokolea/serialTcp)
 
 Options:
-  -h, --help               Displays this help.
+  -h, --help               Displays help on commandline options.
+  --help-all               Displays help, including generic Qt options.
   -v, --version            Displays version information.
   -l, --list-serial-ports  List all currently available serial ports.
   -i, --local-input        Activate local input. (not implemented)
@@ -58,6 +60,26 @@ Serial ports:
   'ttyUSB0'
   'ttyS0'
 $ 
+```
+
+Exit codes:
+ - `0`: `-h`, `-v` or `-l` completed
+ - `1`: unknown option, missing or extra arguments
+ - `1`: serial port failure (invalid baud rate, open, write or port error)
+ - `1`: TCP server failure (invalid address or port, listen or accept error)
+ - `1`: local output failure (`-o`, stdout write error)
+
+A single TCP client is disconnected, without stopping the program, if writing to it fails, if it does not read (more than 4 MB pending) or, in text mode, if it sends a line longer than 64 KB.
+With `-o`, serial data is written to stdout unchanged and console logging is turned off (see `serialTcp.log`).
+
+While running, the program does not exit by itself; stop it with Ctrl+C.
+
+## Unit tests
+Qt Test based, no serial hardware needed (TCP tests use the loopback interface); what is covered, see [tests/README.md](tests/README.md):
+```
+$ cd tests/TestSerialTcpUnit
+$ qmake && make
+$ ./TestSerialTcpUnit
 ```
 
 ## Example (using Linux)

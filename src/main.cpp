@@ -38,7 +38,7 @@ SOFTWARE.
 #include "task.h"
 
 #define TOOL_NAME "Serial-TCP"
-#define TOOL_VERSION "v1.2"
+#define TOOL_VERSION "v1.4"
 
 int main(int argc, char *argv[])
 {
@@ -46,7 +46,8 @@ int main(int argc, char *argv[])
   QCoreApplication::setApplicationName(TOOL_NAME);
   QCoreApplication::setApplicationVersion(TOOL_VERSION);
 
-  Q_ASSERT_X(SQTL_VERSION >= SQTL_VERSION_CHECK(1, 3, 2), "main", "SimpleQtLogger version");
+  // checked at compile time, Q_ASSERT would be compiled out in release builds
+  static_assert(SQTL_VERSION >= SQTL_VERSION_CHECK(1, 5, 0), "SimpleQtLogger version 1.5.0 or newer required");
 
   // enable sinks
   simpleqtlogger::ENABLE_LOG_SINK_FILE = true;
@@ -74,9 +75,9 @@ int main(int argc, char *argv[])
   enableLogLevels_console.logLevel_FUNCTION = false;
 
   // initialize SimpleQtLogger (step 1/2)
-  simpleqtlogger::SimpleQtLogger::createInstance(qApp)->setLogFormat_file("<TS> [<TID32>] [<LL>] <TEXT> (<FUNC>@<FILE>:<LINE>)", "<TS> [<TID32>] [<LL>] <TEXT>");
+  simpleqtlogger::SimpleQtLogger::createInstance(qApp)->setLogFormat_file("<TS> [<TID>] [<LL>] <TEXT> (<FUNC>@<FILE>:<LINE>)", "<TS> [<TID>] [<LL>] <TEXT>");
   simpleqtlogger::SimpleQtLogger::getInstance()->setLogLevels_file(enableLogLevels_file);
-  simpleqtlogger::SimpleQtLogger::getInstance()->setLogFileName("serialTcp.log", 10 * 1000 * 1000, 10);
+  simpleqtlogger::SimpleQtLogger::getInstance()->setLogFileName("serialTcp.log", 10 * 1024 * 1024, 10);
   simpleqtlogger::SimpleQtLogger::getInstance()->setLogLevels_console(enableLogLevels_console);
 
   // L_INFO(QString("%1 %2").arg(a.arguments().at(0)).arg(TOOL_VERSION));
@@ -117,15 +118,24 @@ int main(int argc, char *argv[])
     // parser.showHelp(1);
     exit(0);
   }
-  else if (args.size() < 4) {
-    L_ERROR("Missing command-line arguments (option -h displays help)");
+  else if (args.size() != 4) {
+    L_ERROR(QString("Expected 4 command-line arguments, got %1 (option -h displays help)").arg(args.size()));
     exit(1);
+  }
+
+  if (parser.isSet(optionLocalInput)) {
+    L_WARN("Local input (option -i) is not implemented, ignored");
+  }
+  if (parser.isSet(optionLocalOutput)) {
+    // serial data goes to stdout, keep console logging out of it (log file is still written)
+    L_NOTE("Local output on stdout, console logging disabled (see serialTcp.log)");
+    simpleqtlogger::ENABLE_LOG_SINK_CONSOLE = false;
   }
 
   // Task *task = new Task(...); // problem: children of task are deleted after SimpleQtLogger !!!
   Task task(args.at(0), args.at(1), args.at(2), args.at(3), parser.isSet(optionModeBinary) ? ComDeviceTcp::Mode::BINARY : ComDeviceTcp::Mode::TEXT,
             parser.isSet(optionLocalInput), parser.isSet(optionLocalOutput), &a);
-  QObject::connect(&task, SIGNAL(finished()), &a, SLOT(quit()));
+  QObject::connect(&task, &Task::finished, &a, &QCoreApplication::exit);
   QTimer::singleShot(0, &task, SLOT(init()));
 
   // initialize SimpleQtLogger (step 2/2)
