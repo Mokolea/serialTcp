@@ -1,4 +1,4 @@
-# Serial - TCP [![Build Status](https://travis-ci.org/Mokolea/serialTcp.svg)](https://travis-ci.org/Mokolea/serialTcp)
+# Serial - TCP
 
 Provide remote (network) access to a serial port. Built using the [Qt Framework](https://doc.qt.io).
 
@@ -18,6 +18,7 @@ Provide remote (network) access to a serial port. Built using the [Qt Framework]
 Tested on platforms:
  - macOS Sequoia (15.8.3), using Qt 6.12.0
  - Debian 12 rc3 using Qt 6.4.2
+ - Ubuntu 22.04.5 LTS using Qt 5.15.3
  - Ubuntu 20.04.1 LTS using Qt 5.12.8
  - Ubuntu 16.04, 18.04 using Qt 5.5.1 / 5.7
  - Raspberry Pi Model 3, Raspbian 9 (stretch) using Qt 5.7
