@@ -75,7 +75,7 @@ With `-o`, serial data is written to stdout unchanged and console logging is tur
 While running, the program does not exit by itself; stop it with Ctrl+C.
 
 ## Unit tests
-Qt Test based, no serial hardware needed (TCP tests use the loopback interface):
+Qt Test based, no serial hardware needed (TCP tests use the loopback interface); what is covered, see [tests/README.md](tests/README.md):
 ```
 $ cd tests/TestSerialTcpUnit
 $ qmake && make
