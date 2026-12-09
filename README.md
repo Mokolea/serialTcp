@@ -9,7 +9,7 @@ Provide remote (network) access to a serial port. Built using the [Qt Framework]
  - Opens a serial port and connects bidirectional all active TCP streams (text mode)
  - Accepts (no restrictions, no security considerations/precautions neither) incoming TCP connections
 
-## TODO
+## TODO list
  - Support local input
  - Current limitations:
     - Immutable serial port parameters: 8N1 (8 data bits, no parity, one stop bit), no flow control
